@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d1124">
+<title>Astrolabe AR</title>
+<style>
+:root{color-scheme:dark;--bg:#0d1124;--panel:#151a33;--line:#2b3258;--ink:#ebe7da;--muted:#9da3c0;--sun:#f5b93e;--circ:#74d3b8;--brass:#c9a765}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.45 system-ui,-apple-system,'Segoe UI',sans-serif;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+h1{font:600 20px/1.2 Georgia,'Times New Roman',serif;margin:0}
+p{margin:0}
+button,select,input{font:inherit;color:inherit}
+button,select{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-weight:600;font-size:15px}
+button.main{background:var(--sun);border-color:var(--sun);color:#1a1405}
+button[aria-pressed="true"]{background:var(--sun);border-color:var(--sun);color:#1a1405}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 14px}
+.chips{display:flex;gap:6px;font-size:11px;color:var(--muted)}
+.chips span{border:1px solid var(--line);border-radius:999px;padding:2px 8px;white-space:nowrap}
+.chips span.ok{color:#06231b;background:var(--circ);border-color:var(--circ)}
+nav{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:0 14px 10px}
+nav button{padding:8px 4px;font-size:14px}
+#stage{position:relative;flex:1 1 auto;min-height:240px;background:#05070f;overflow:hidden}
+#cam,#ov,#face{position:absolute;inset:0;width:100%;height:100%}
+#cam{object-fit:cover}
+#face{background:#0a0e20}
+#big{position:absolute;left:0;right:0;top:12px;text-align:center;font:600 44px/1 Georgia,serif;text-shadow:0 2px 6px #000;pointer-events:none}
+#big small{display:block;font:500 14px/1.3 system-ui,sans-serif;margin-top:4px}
+#panel{padding:12px 14px 14px;display:flex;flex-direction:column;gap:10px;max-height:44vh;overflow:auto}
+#panel p{font-size:15px}
+#panel .read{color:var(--sun);font-weight:600;font-variant-numeric:tabular-nums}
+#panel .muted{color:var(--muted);font-size:13px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.row label{font-size:14px;color:var(--muted);display:flex;gap:8px;align-items:center;flex:1 1 200px}
+.row input[type=range]{flex:1;accent-color:var(--sun)}
+#start{position:absolute;inset:0;z-index:5;background:rgba(13,17,36,.96);display:flex;flex-direction:column;justify-content:center;gap:14px;padding:24px}
+#start p{color:var(--muted);font-size:15px}
+#help{padding:16px 14px;overflow:auto;flex:1 1 auto;display:flex;flex-direction:column;gap:12px}
+#help h2{font:600 18px/1.2 Georgia,serif;margin:6px 0 0}
+#help p,#help li{font-size:15px;color:var(--ink)}
+#help ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>Astrolabe AR</h1>
+  <div class="chips"><span id="c-gps">Lustin</span><span id="c-comp">boussole</span><span id="c-cam">caméra</span></div>
+</header>
+<nav id="tabs">
+  <button type="button" data-t="sky" aria-pressed="true">Ciel</button>
+  <button type="button" data-t="aim" aria-pressed="false">Viser</button>
+  <button type="button" data-t="face" aria-pressed="false">Astrolabe</button>
+  <button type="button" data-t="help" aria-pressed="false">Aide</button>
+</nav>
+<div id="stage">
+  <video id="cam" autoplay playsinline muted></video>
+  <canvas id="ov"></canvas>
+  <canvas id="face" hidden></canvas>
+  <div id="big" hidden></div>
+  <div id="start">
+    <h1>Le ciel que l'astrolabe dessine</h1>
+    <p>Cette page utilise la caméra, la boussole et la position de ton téléphone pour montrer, sur le vrai ciel, les cercles gravés sur un astrolabe, puis pour te faire mesurer l'heure comme on le faisait avec lui.</p>
+    <p>Rien n'est envoyé nulle part : tout est calculé dans le téléphone.</p>
+    <button type="button" class="main" id="b-start">Activer caméra, boussole et position</button>
+    <button type="button" id="b-demo">Essayer sans capteurs</button>
+    <p id="start-msg"></p>
+  </div>
+</div>
+<div id="panel"></div>
+<div id="help" hidden>
+  <h2>Ce que tu vois dans « Ciel »</h2>
+  <p>Le trait doré est ton horizon. Les cercles en laiton sont les hauteurs de 20°, 40°, 60° et 80° au-dessus de lui. Sur un astrolabe, ces cercles sont gravés sur le tympan, le disque fixe taillé pour une latitude. Ici ils sont calculés pour l'endroit où tu te trouves.</p>
+  <p>Le trait vert est l'écliptique, le chemin du soleil dans l'année. Avec les étoiles, il forme l'araignée, la pièce qui tourne. Le trait bleu est l'équateur céleste, et la croix marque le pôle autour duquel tout tourne.</p>
+  <h2>Mesurer l'heure dans « Viser »</h2>
+  <ol>
+    <li>Choisis l'astre : le soleil le jour, une étoile la nuit.</li>
+    <li>Amène-le sous la croix au centre de l'écran. Ne regarde jamais le soleil directement, seulement à l'écran.</li>
+    <li>Appuie sur « Mesurer ». Le téléphone lit son inclinaison, comme l'alidade au dos de l'astrolabe.</li>
+    <li>L'onglet « Astrolabe » tourne l'araignée pour poser l'astre sur le cercle de cette hauteur, puis lit l'heure avec la règle.</li>
+  </ol>
+  <h2>Si le ciel est décalé</h2>
+  <p>La boussole d'un téléphone se trompe facilement de 10° près d'un mur, d'une voiture ou d'un ordinateur. Dans « Ciel », vise le soleil avec la croix et appuie sur « Recaler sur le soleil ». La mesure de hauteur, elle, ne dépend pas de la boussole.</p>
+  <p>Si les cercles ne suivent pas bien le paysage quand tu bouges, ajuste « Champ de la caméra ».</p>
+</div>
+
+<script>
+//<core>
+const RAD = Math.PI / 180, DAY = 864e5, EPS = 23.4393;
+let lat = 50.369, lng = 4.877;
+const mod = (x, m) => ((x % m) + m) % m;
+const toDays = t => t / DAY - 0.5 + 2440588 - 2451545;
+function sunLongitude(d) {
+  const T = d / 36525, M = RAD * (357.52911 + 35999.05029 * T);
+  const C = (1.914602 - 0.004817 * T) * Math.sin(M) + 0.019993 * Math.sin(2 * M) + 0.000289 * Math.sin(3 * M);
+  return mod(280.46646 + 36000.76983 * T + C - 0.00569 - 0.00478 * Math.sin(RAD * (125.04 - 1934.136 * T)), 360);
+}
+const gst = d => mod(280.16 + 360.9856235 * d, 360);
+const eqOf = lam => { const l = lam * RAD, e = EPS * RAD; return { ra: mod(Math.atan2(Math.sin(l) * Math.cos(e), Math.cos(l)) / RAD, 360), dec: Math.asin(Math.sin(e) * Math.sin(l)) / RAD }; };
+// hauteur et azimut (compté depuis le nord, vers l'est) pour une déclinaison et un angle horaire
+function altAz(dec, H) {
+  const f = lat * RAD, d = dec * RAD, h = H * RAD;
+  return { alt: Math.asin(Math.sin(f) * Math.sin(d) + Math.cos(f) * Math.cos(d) * Math.cos(h)) / RAD, az: mod(Math.atan2(Math.sin(h), Math.cos(h) * Math.sin(f) - Math.tan(d) * Math.cos(f)) / RAD + 180, 360) };
+}
+const halfDay = dec => Math.acos(Math.max(-1, Math.min(1, -Math.tan(lat * RAD) * Math.tan(dec * RAD)))) / RAD;
+const STARS = [['Sirius', 6.752, -16.72], ['Véga', 18.616, 38.78], ['Arcturus', 14.261, 19.18], ['Capella', 5.278, 46.0], ['Rigel', 5.242, -8.2], ['Bételgeuse', 5.919, 7.41], ['Aldébaran', 4.599, 16.51], ['Altaïr', 19.846, 8.87], ['Deneb', 20.690, 45.28], ['Régulus', 10.139, 11.97], ['Spica', 13.420, -11.16], ['Procyon', 7.655, 5.22], ['Polaire', 2.53, 89.26]];
+const SIGNS = ['Bélier', 'Taureau', 'Gémeaux', 'Cancer', 'Lion', 'Vierge', 'Balance', 'Scorpion', 'Sagittaire', 'Capricorne', 'Verseau', 'Poissons'];
+const hm = h => { const m = Math.floor(mod(h, 24) * 60 + 1e-6); return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
+const ord = n => n + (n === 1 ? 're' : 'e');
+function sky(now) {
+  const d = toDays(now), lam = sunLongitude(d), eq = eqOf(lam), lst = mod(gst(d) + lng, 360), H = mod(lst - eq.ra + 180, 360) - 180, sun = altAz(eq.dec, H);
+  const stars = STARS.map(s => { const h = mod(lst - s[1] * 15 + 180, 360) - 180, p = altAz(s[2], h); return { name: s[0], ra: s[1] * 15, dec: s[2], H: h, alt: p.alt, az: p.az }; });
+  return { now, d, lam, eq, lst, H, sun, stars, solar: mod(H / 15 + 12, 24), sign: SIGNS[Math.floor(lam / 30)], signDeg: Math.floor(lam % 30) };
+}
+// L'astrolabe à l'envers : d'une hauteur mesurée, retrouver l'angle horaire de l'astre, donc le temps sidéral, donc l'heure
+function solve(k, obj, alt, west) {
+  const f = lat * RAD, d = obj.dec * RAD, c = (Math.sin(alt * RAD) - Math.sin(f) * Math.sin(d)) / (Math.cos(f) * Math.cos(d));
+  const ok = Math.abs(c) <= 1, H = Math.acos(Math.max(-1, Math.min(1, c))) / RAD * (west ? 1 : -1), lst = mod(obj.ra + H, 360), Hs = mod(lst - k.eq.ra + 180, 360) - 180;
+  const H0 = halfDay(k.eq.dec), isDay = Math.abs(Hs) < H0, uh = isDay ? (Hs + H0) / (2 * H0) * 12 : mod(Hs - H0, 360) / (360 - 2 * H0) * 12;
+  return { ok, H, lst, Hs, solar: mod(Hs / 15 + 12, 24), isDay, uhN: Math.min(12, Math.floor(uh) + 1), diffMin: (mod(Hs - k.H + 180, 360) - 180) * 4 };
+}
+// Orientation du téléphone : matrice appareil -> terre (est, nord, haut), norme W3C
+function rotMatrix(alpha, beta, gamma) {
+  const cX = Math.cos(beta * RAD), sX = Math.sin(beta * RAD), cY = Math.cos(gamma * RAD), sY = Math.sin(gamma * RAD), cZ = Math.cos(alpha * RAD), sZ = Math.sin(alpha * RAD);
+  return [[cZ * cY - sZ * sX * sY, -cX * sZ, cY * sZ * sX + cZ * sY], [cY * sZ + cZ * sX * sY, cZ * cX, sZ * sY - cZ * cY * sX], [-cX * sY, sX, cX * cY]];
+}
+const camDir = R => ({ alt: Math.asin(Math.max(-1, Math.min(1, -R[2][2]))) / RAD, az: mod(Math.atan2(-R[0][2], -R[1][2]) / RAD, 360) });
+//</core>
+
+const $ = id => document.getElementById(id);
+const S = { alpha: 0, beta: 90, gamma: 0, heading: null, azOff: 0, vfov: 62, sensors: false, compass: false, cam: false, tab: 'sky', obj: 'Soleil', west: null, meas: null, showT: true, showR: true };
+const fT = new Intl.DateTimeFormat('fr-BE', { hour: '2-digit', minute: '2-digit' });
+const CARD = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
+const effAlpha = () => (S.heading !== null ? 360 - S.heading : S.alpha) - S.azOff;
+
+// ---------- Capteurs ----------
+function onOri(e) {
+  if (e.beta === null) return;
+  S.sensors = true; S.alpha = e.alpha || 0; S.beta = e.beta; S.gamma = e.gamma || 0;
+  if (typeof e.webkitCompassHeading === 'number' && !isNaN(e.webkitCompassHeading)) { S.heading = e.webkitCompassHeading; S.compass = true; }
+  else if (e.absolute) S.compass = true;
+}
+async function start(real) {
+  const msg = [];
+  if (real) {
+    try {
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') { const r = await DeviceOrientationEvent.requestPermission(); if (r !== 'granted') msg.push('mouvement refusé'); }
+      window.addEventListener('deviceorientationabsolute', onOri, true); window.addEventListener('deviceorientation', onOri, true);
+    } catch (e) { msg.push('capteurs de mouvement indisponibles'); }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      $('cam').srcObject = stream; S.cam = true;
+    } catch (e) { msg.push('caméra refusée'); }
+    if (navigator.geolocation) navigator.geolocation.getCurrentPosition(p => { lat = p.coords.latitude; lng = p.coords.longitude; S.gps = true; chips(); panel(); }, () => { chips(); }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 });
+  }
+  $('start').hidden = true; S.started = true; S.note = msg.join(', ');
+  chips(); panel(); requestAnimationFrame(loop);
+}
+function chips() {
+  $('c-gps').textContent = S.gps ? `${lat.toFixed(2)}° N, ${lng.toFixed(2)}° E` : 'Lustin'; $('c-gps').className = S.gps ? 'ok' : '';
+  $('c-comp').className = S.compass ? 'ok' : ''; $('c-cam').className = S.cam ? 'ok' : '';
+}
+$('b-start').addEventListener('click', () => start(true));
+$('b-demo').addEventListener('click', () => start(false));
+
+// ---------- Vue caméra : projeter le ciel sur l'écran ----------
+function fit(cv) { const r = cv.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2), w = Math.round(r.width * dpr), h = Math.round(r.height * dpr); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } return { W: r.width, H: r.height, dpr }; }
+function drawSky(k) {
+  const cv = $('ov'), { W, H, dpr } = fit(cv), x = cv.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, W, H);
+  if (!S.cam) { const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#0a1030'); g.addColorStop(1, '#1b2450'); x.fillStyle = g; x.fillRect(0, 0, W, H); }
+  const R = rotMatrix(effAlpha(), S.beta, S.gamma), cd = camDir(R), vid = $('cam'), vh = S.cam && vid.videoHeight ? vid.videoHeight * Math.max(W / vid.videoWidth, H / vid.videoHeight) : H, f = vh / 2 / Math.tan(S.vfov / 2 * RAD);
+  const pr = (alt, az) => { const e = Math.cos(alt * RAD) * Math.sin(az * RAD), n = Math.cos(alt * RAD) * Math.cos(az * RAD), u = Math.sin(alt * RAD), X = R[0][0] * e + R[1][0] * n + R[2][0] * u, Y = R[0][1] * e + R[1][1] * n + R[2][1] * u, Z = R[0][2] * e + R[1][2] * n + R[2][2] * u; return Z > -0.08 ? null : [W / 2 + f * X / -Z, H / 2 - f * Y / -Z]; };
+  const curve = (pts, color, lw, dash) => { x.strokeStyle = color; x.lineWidth = lw; x.setLineDash(dash || []); x.beginPath(); let prev = null; pts.forEach(p => { const q = pr(p[0], p[1]); if (q && prev && Math.hypot(q[0] - prev[0], q[1] - prev[1]) < W) { x.moveTo(prev[0], prev[1]); x.lineTo(q[0], q[1]); } prev = q; }); x.stroke(); x.setLineDash([]); };
+  const text = (t, p, color, size) => { if (!p) return; x.font = `600 ${size || 13}px system-ui,sans-serif`; x.textAlign = 'center'; x.lineWidth = 4; x.strokeStyle = 'rgba(5,7,15,.85)'; x.strokeText(t, p[0], p[1]); x.fillStyle = color; x.fillText(t, p[0], p[1]); };
+  const ring = alt => Array.from({ length: 121 }, (_, i) => [alt, i * 3]);
+  const aim = S.tab === 'aim';
+  if (S.showT || aim) {
+    curve(ring(0), '#f5b93e', 3);
+    if (!aim) { [20, 40, 60, 80].forEach(a => { curve(ring(a), 'rgba(201,167,101,.85)', 1.3); text(a + '°', pr(a, cd.az), '#c9a765', 12); }); curve(Array.from({ length: 61 }, (_, i) => [i * 3 - 90 < 0 ? 0 : i * 3 - 90, 180]).concat(Array.from({ length: 31 }, (_, i) => [90 - i * 3, 0])), 'rgba(157,163,192,.6)', 1, [4, 6]); text('zénith', pr(90, 0), '#9da3c0', 12); }
+    CARD.forEach((c, i) => { const p = pr(0, i * 45); if (p) text(c, [p[0], p[1] - 8], '#f5b93e', i % 2 ? 13 : 17); });
+  }
+  if (S.showR && !aim) {
+    const hpts = dec => Array.from({ length: 121 }, (_, i) => { const p = altAz(dec, i * 3); return [p.alt, p.az]; });
+    curve(hpts(0), 'rgba(159,196,255,.9)', 1.5); text('équateur céleste', pr(...Object.values(altAz(0, 30))), '#9fc4ff', 12);
+    const ecl = Array.from({ length: 121 }, (_, i) => { const e = eqOf(i * 3), p = altAz(e.dec, k.lst - e.ra); return [p.alt, p.az]; }); curve(ecl, '#74d3b8', 2.2);
+    for (let l = 0; l < 360; l += 30) { const e = eqOf(l + 15), p = altAz(e.dec, k.lst - e.ra); if (p.alt > -5) text(SIGNS[l / 30], pr(p.alt, p.az), '#74d3b8', 11); }
+    k.stars.forEach(s => { const p = pr(s.alt, s.az); if (!p || s.alt < -2) return; x.fillStyle = '#fff'; x.beginPath(); x.arc(p[0], p[1], 3.5, 0, 7); x.fill(); x.strokeStyle = 'rgba(255,255,255,.6)'; x.lineWidth = 1; x.beginPath(); x.arc(p[0], p[1], 9, 0, 7); x.stroke(); text(s.name, [p[0], p[1] - 14], '#ebe7da', 13); });
+    const pole = pr(lat, 0); if (pole) { x.strokeStyle = '#9da3c0'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(pole[0] - 8, pole[1]); x.lineTo(pole[0] + 8, pole[1]); x.moveTo(pole[0], pole[1] - 8); x.lineTo(pole[0], pole[1] + 8); x.stroke(); text('pôle céleste', [pole[0], pole[1] + 22], '#9da3c0', 12); }
+  }
+  if (!aim) { const p = pr(k.sun.alt, k.sun.az); if (p) { x.strokeStyle = '#f5b93e'; x.lineWidth = 3; x.beginPath(); x.arc(p[0], p[1], 22, 0, 7); x.stroke(); text(k.sun.alt < 0 ? 'Soleil (sous l\'horizon)' : 'Soleil', [p[0], p[1] - 30], '#f5b93e', 14); } }
+  // la croix de visée
+  x.strokeStyle = aim ? '#f5b93e' : 'rgba(235,231,218,.8)'; x.lineWidth = aim ? 2.5 : 1.5; x.beginPath(); x.moveTo(W / 2 - 26, H / 2); x.lineTo(W / 2 - 7, H / 2); x.moveTo(W / 2 + 7, H / 2); x.lineTo(W / 2 + 26, H / 2); x.moveTo(W / 2, H / 2 - 26); x.lineTo(W / 2, H / 2 - 7); x.moveTo(W / 2, H / 2 + 7); x.lineTo(W / 2, H / 2 + 26); x.stroke();
+  if (aim) { x.beginPath(); x.arc(W / 2, H / 2, 34, 0, 7); x.stroke(); }
+  return cd;
+}
+
+// ---------- La face de l'astrolabe ----------
+let faceRete = 0;
+function drawFace(k, lst, hiAlt, objName) {
+  const cv = $('face'), { W, H, dpr } = fit(cv), x = cv.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, W, H);
+  const cx = W / 2, cy = H / 2, RL = Math.min(W, H) / 2 - 8, RC = RL - 22, RE = RC / Math.tan((90 + EPS) / 2 * RAD), rad = dec => RE * Math.tan((90 - dec) / 2 * RAD), f = lat * RAD;
+  const P = (r, a) => [cx + r * Math.sin(a * RAD), cy - r * Math.cos(a * RAD)], circ = (X, Y, r) => { x.beginPath(); x.arc(X, Y, Math.max(0, r), 0, 7); };
+  const g = x.createRadialGradient(cx - RL * .3, cy - RL * .4, RL * .1, cx, cy, RL); g.addColorStop(0, '#e0c586'); g.addColorStop(1, '#a48848'); x.fillStyle = g; circ(cx, cy, RL); x.fill();
+  x.strokeStyle = '#2a210f'; x.fillStyle = '#2a210f'; x.font = `600 ${Math.max(9, RL * .055)}px system-ui,sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
+  for (let h = 0; h < 24; h++) { const a = P(RC, h * 15), b = P(RC + 6, h * 15); x.lineWidth = 1.5; x.beginPath(); x.moveTo(a[0], a[1]); x.lineTo(b[0], b[1]); x.stroke(); const t = P(RC + 13, h * 15 + 180); x.fillText(h, t[0], t[1]); }
+  x.save(); circ(cx, cy, RC); x.clip(); x.fillStyle = '#cdb173'; x.fillRect(0, 0, W, H);
+  const hc = RE * Math.cos(f) / Math.sin(f), hr = RE / Math.sin(f);
+  x.fillStyle = 'rgba(40,30,10,.3)'; x.beginPath(); x.rect(0, 0, W, H); x.arc(cx, cy - hc, hr, 0, 7, true); x.fill('evenodd');
+  for (let a = 0; a <= 80; a += 10) { const den = Math.sin(f) + Math.sin(a * RAD); x.lineWidth = a === 0 ? 2.6 : 0.8; x.strokeStyle = '#2a210f'; circ(cx, cy - RE * Math.cos(f) / den, RE * Math.cos(a * RAD) / den); x.stroke(); }
+  if (hiAlt !== null && hiAlt !== undefined) { const den = Math.sin(f) + Math.sin(hiAlt * RAD); x.lineWidth = 3; x.strokeStyle = '#b3261e'; circ(cx, cy - RE * Math.cos(f) / den, RE * Math.cos(hiAlt * RAD) / den); x.stroke(); }
+  x.strokeStyle = '#2a210f'; [EPS, 0].forEach(dec => { x.lineWidth = 1; circ(cx, cy, rad(dec)); x.stroke(); });
+  for (let n = 1; n < 12; n++) { const p = [EPS, 0, -EPS].map(dec => { const H0 = halfDay(dec); return P(rad(dec), H0 + n * (360 - 2 * H0) / 12); }); x.lineWidth = .7; x.beginPath(); x.moveTo(p[0][0], p[0][1]); x.quadraticCurveTo(2 * p[1][0] - (p[0][0] + p[2][0]) / 2, 2 * p[1][1] - (p[0][1] + p[2][1]) / 2, p[2][0], p[2][1]); x.stroke(); }
+  x.lineWidth = .8; x.beginPath(); x.moveTo(cx, cy - RC); x.lineTo(cx, cy + RC); x.moveTo(cx - RC, cy); x.lineTo(cx + RC, cy); x.stroke();
+  // araignée
+  const pos = (ra, dec) => P(rad(dec), lst - ra), band = (w, c) => { x.lineWidth = w; x.strokeStyle = c; };
+  const two = fn => { band(RL * .05, '#4a3c1a'); fn(); band(RL * .036, '#e9d59a'); fn(); };
+  two(() => { circ(cx, cy, RC - RL * .028); x.stroke(); });
+  two(() => { x.beginPath(); for (let l = 0; l <= 360; l += 4) { const e = eqOf(l), p = pos(e.ra, e.dec); l ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1]); } x.stroke(); });
+  x.fillStyle = '#2a210f'; x.font = `600 ${Math.max(7, RL * .034)}px system-ui,sans-serif`;
+  for (let l = 0; l < 360; l += 30) { const e = eqOf(l + 15), p = pos(e.ra, e.dec); x.fillText(SIGNS[l / 30].slice(0, 3), p[0], p[1]); }
+  k.stars.filter(s => s.dec < 80 && s.dec > -EPS).forEach(s => { const p = pos(s.ra, s.dec), on = s.name === objName; x.fillStyle = on ? '#b3261e' : '#fff8e0'; x.strokeStyle = '#2a210f'; x.lineWidth = 1; x.beginPath(); x.moveTo(p[0], p[1] - 6); x.lineTo(p[0] + 5, p[1] + 4); x.lineTo(p[0] - 5, p[1] + 4); x.closePath(); x.fill(); x.stroke(); x.font = `600 ${Math.max(8, RL * .04)}px system-ui,sans-serif`; x.lineWidth = 3; x.strokeStyle = 'rgba(255,248,224,.85)'; x.strokeText(s.name, p[0], p[1] - 13); x.fillStyle = '#2a210f'; x.fillText(s.name, p[0], p[1] - 13); });
+  x.restore();
+  const sunA = lst - k.eq.ra, a = P(RC + 20, sunA), b = P(RC + 20, sunA + 180), sp = pos(k.eq.ra, k.eq.dec);
+  x.strokeStyle = '#fff8e0'; x.lineWidth = RL * .03; x.lineCap = 'round'; x.beginPath(); x.moveTo(a[0], a[1]); x.lineTo(b[0], b[1]); x.stroke(); x.strokeStyle = '#2a210f'; x.lineWidth = 1; x.stroke();
+  x.fillStyle = '#f5b93e'; x.strokeStyle = '#2a210f'; x.lineWidth = 1.5; circ(sp[0], sp[1], RL * .035); x.fill(); x.stroke(); x.fillStyle = '#6a5526'; circ(cx, cy, RL * .03); x.fill();
+}
+
+// ---------- Onglets et textes ----------
+function visibleObjs(k) { const o = []; if (k.sun.alt > 1) o.push('Soleil'); k.stars.filter(s => s.alt > 8 && s.dec < 80 && s.dec > -EPS).sort((a, b) => b.alt - a.alt).forEach(s => o.push(s.name)); return o.length ? o : ['Soleil']; }
+function panel() {
+  const k = sky(Date.now()), p = $('panel'), t = S.tab; let h = '';
+  if (t === 'sky') {
+    h = `<p class="read" id="p-read"></p><div class="row"><button type="button" id="t-t" aria-pressed="${S.showT}">Tympan : horizon et hauteurs</button><button type="button" id="t-r" aria-pressed="${S.showR}">Araignée : étoiles et écliptique</button></div>
+    <div class="row"><button type="button" id="b-cal">Recaler sur le soleil</button><label>Champ de la caméra <input type="range" id="s-fov" min="40" max="85" value="${S.vfov}"></label></div>
+    <p class="muted">${S.sensors ? 'Tourne sur toi-même et lève le téléphone : les cercles restent accrochés au ciel.' : 'Sans capteurs : glisse le doigt sur l\'image pour tourner le regard.'}${S.note ? ' (' + S.note + ')' : ''}</p>`;
+  } else if (t === 'aim') {
+    const objs = visibleObjs(k); if (!objs.includes(S.obj)) S.obj = objs[0];
+    h = `<div class="row"><label>Astre visé <select id="s-obj">${objs.map(o => `<option${o === S.obj ? ' selected' : ''}>${o}</option>`).join('')}</select></label><button type="button" class="main" id="b-meas">Mesurer</button></div>
+    ${S.compass ? '' : `<div class="row"><button type="button" id="w-e" aria-pressed="${S.west === false}">Il monte (côté est)</button><button type="button" id="w-w" aria-pressed="${S.west === true}">Il descend (côté ouest)</button></div>`}
+    <p class="muted">Amène l'astre sous la croix, puis mesure. ${S.obj === 'Soleil' ? 'Ne regarde le soleil qu\'à l\'écran.' : ''} Le grand chiffre est la hauteur visée, lue par l'inclinaison du téléphone.</p>`;
+  } else if (t === 'face') {
+    const m = S.meas;
+    if (m) { const r = m.res; h = `<p><b>1.</b> Hauteur mesurée : ${m.alt.toFixed(1).replace('.', ',')}° pour ${m.obj === 'Soleil' ? 'le soleil' : m.obj}, côté ${m.west ? 'ouest' : 'est'} (cercle rouge).</p><p><b>2.</b> Place du soleil ce jour : ${k.signDeg}° dans le signe « ${k.sign} » (perle dorée).</p><p><b>3.</b> L'araignée est tournée jusqu'à poser ${m.obj === 'Soleil' ? 'la perle' : 'la pointe de ' + m.obj} sur le cercle rouge.</p>
+      <p class="read"><b>4.</b> La règle marque ${hm(r.solar)} en temps solaire, ${ord(r.uhN)} heure ${r.isDay ? 'du jour' : 'de la nuit'}.</p>
+      <p>${r.ok ? `L'horloge du téléphone donne ${hm(m.clockSolar)} en temps solaire : ton écart est de ${Math.abs(Math.round(r.diffMin))} minutes. Un degré d'erreur de visée vaut ici environ ${Math.max(4, Math.round(4 / Math.max(0.08, Math.abs(Math.cos(lat * RAD) * Math.sin((m.az || 180) * RAD)))))} minutes.` : 'Cette hauteur est impossible pour cet astre aujourd\'hui à cet endroit : il ne monte pas si haut, ou pas si bas. Refais la visée.'}</p>
+      <div class="row"><button type="button" id="b-live">Revenir au ciel du moment</button></div>`; }
+    else h = `<p class="read">En ce moment : la règle marque ${hm(k.solar)} en temps solaire.</p><p class="muted">L'araignée tourne avec le ciel réel. Fais une mesure dans « Viser » pour que ce soit ta visée, et non l'horloge du téléphone, qui la place.</p>`;
+  }
+  p.innerHTML = h; p.hidden = t === 'help';
+  const on = (id, fn, ev) => { const e = $(id); if (e) e.addEventListener(ev || 'click', fn); };
+  on('t-t', () => { S.showT = !S.showT; panel(); }); on('t-r', () => { S.showR = !S.showR; panel(); });
+  on('s-fov', e => { S.vfov = +e.target.value; }, 'input');
+  on('b-cal', () => { const kk = sky(Date.now()), cd = camDir(rotMatrix(effAlpha(), S.beta, S.gamma)); S.azOff = mod(S.azOff + (kk.sun.az - cd.az) + 180, 360) - 180; });
+  on('s-obj', e => { S.obj = e.target.value; panel(); }, 'change');
+  on('w-e', () => { S.west = false; panel(); }); on('w-w', () => { S.west = true; panel(); });
+  on('b-meas', measure); on('b-live', () => { S.meas = null; panel(); });
+}
+function measure() {
+  const k = sky(Date.now()), cd = camDir(rotMatrix(effAlpha(), S.beta, S.gamma));
+  const obj = S.obj === 'Soleil' ? { ra: k.eq.ra, dec: k.eq.dec } : k.stars.find(s => s.name === S.obj);
+  let west = S.compass ? mod(cd.az - 180, 360) < 180 : S.west;
+  if (west === null) west = (S.obj === 'Soleil' ? k.H : obj.H) > 0;
+  S.meas = { alt: cd.alt, az: cd.az, obj: S.obj, west, res: solve(k, obj, cd.alt, west), clockSolar: k.solar };
+  setTab('face');
+}
+function setTab(t) {
+  S.tab = t; document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.t === t)));
+  const cam = t === 'sky' || t === 'aim'; $('cam').hidden = !cam || !S.cam; $('ov').hidden = !cam; $('face').hidden = t !== 'face'; $('big').hidden = t !== 'aim';
+  $('help').hidden = t !== 'help'; $('stage').hidden = t === 'help'; panel();
+}
+$('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTab(b.dataset.t); });
+// sans capteurs : le doigt tourne le regard
+let drag = null;
+$('ov').addEventListener('pointerdown', e => { if (!S.sensors) drag = [e.clientX, e.clientY]; });
+$('ov').addEventListener('pointermove', e => { if (!drag) return; S.alpha += (e.clientX - drag[0]) * 0.25; S.beta = Math.max(5, Math.min(175, S.beta + (e.clientY - drag[1]) * 0.25)); drag = [e.clientX, e.clientY]; });
+window.addEventListener('pointerup', () => { drag = null; });
+
+function loop() {
+  const k = sky(Date.now());
+  if (S.tab === 'sky' || S.tab === 'aim') {
+    const cd = drawSky(k);
+    if (S.tab === 'aim') $('big').innerHTML = `${cd.alt.toFixed(1).replace('.', ',')}°<small>hauteur visée${S.compass ? ' · vers ' + CARD[Math.round(cd.az / 45) % 8] : ''}</small>`;
+    else { const r = $('p-read'); if (r) r.textContent = `Tu regardes vers ${CARD[Math.round(cd.az / 45) % 8]} (${Math.round(cd.az)}°), à ${Math.round(cd.alt)}° de hauteur · soleil à ${Math.round(k.sun.alt)}°`; }
+  } else if (S.tab === 'face') {
+    const target = S.meas ? S.meas.res.lst : k.lst; faceRete += (mod(target - faceRete + 180, 360) - 180) * 0.08;
+    drawFace(k, faceRete, S.meas ? S.meas.alt : null, S.meas ? S.meas.obj : null);
+  }
+  requestAnimationFrame(loop);
+}
+setTab('sky');
+</script>
+</body>
+</html>
